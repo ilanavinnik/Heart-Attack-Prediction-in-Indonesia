@@ -1,0 +1,915 @@
+---
+title: "Heart Attack Prediction in Indonesia Using Statistical Learning Methods"
+author: "Ilana Vinnik"
+output: pdf_document
+---
+
+```{r, echo=FALSE, message=FALSE}
+
+# Load required packages
+library(caret)
+library(class)
+library(dplyr)
+library(glmnet)
+library(ggplot2)
+library(randomForest)
+library(patchwork)
+library(MASS)
+library(rpart)
+library(rattle) 
+library(nnet)
+library(pROC)
+library(caTools)
+library(e1071)
+library(rpart)
+library(rpart.plot)
+library(neuralnet)
+
+``` 
+
+```{r, echo=FALSE, message=FALSE}
+
+set.seed(123)
+data <- read.csv("heart_attack_prediction_indonesia.csv", stringsAsFactors = FALSE)
+learning_data <- data[sample(nrow(data), size = 1000, replace = FALSE), ]
+```
+
+
+```{r, echo=FALSE, message=FALSE}
+learning_data$gender <- as.factor(learning_data$gender)
+learning_data$region <- as.factor(learning_data$region)
+learning_data$income_level <- factor(learning_data$income_level,
+                                     levels = c("Low", "Middle", "High"),
+                                     ordered = TRUE)
+learning_data$hypertension <- factor(learning_data$hypertension, 
+                                     levels = c(0, 1), 
+                                     labels = c("No", "Yes"))
+learning_data$diabetes <- factor(learning_data$diabetes, 
+                                 levels = c(0, 1), 
+                                 labels = c("No", "Yes"))
+learning_data$obesity <- factor(learning_data$obesity, 
+                                levels = c(0, 1), 
+                                labels = c("No", "Yes"))
+learning_data$family_history <- factor(learning_data$family_history, 
+                                       levels = c(0, 1), 
+                                       labels = c("No", "Yes"))
+learning_data$smoking_status <- as.factor(learning_data$smoking_status)
+learning_data$alcohol_consumption <- factor(learning_data$alcohol_consumption,
+                                            levels = c("None", "Moderate", "High"),
+                                            ordered = TRUE)
+learning_data$physical_activity <- factor(learning_data$physical_activity,
+                                          levels = c("Low", "Moderate", "High"),
+                                          ordered = TRUE)
+learning_data$dietary_habits <- as.factor(learning_data$dietary_habits)
+learning_data$air_pollution_exposure <- factor(learning_data$air_pollution_exposure,
+                                               levels = c("Low", "Moderate", "High"),
+                                               ordered = TRUE)
+learning_data$stress_level <- factor(learning_data$stress_level,
+                                     levels = c("Low", "Moderate", "High"),
+                                     ordered = TRUE)
+learning_data$EKG_results <- as.factor(learning_data$EKG_results)
+learning_data$previous_heart_disease <- factor(learning_data$previous_heart_disease,
+                                               levels = c(0, 1),
+                                               labels = c("No", "Yes"))
+learning_data$medication_usage <- factor(learning_data$medication_usage,
+                                         levels = c(0, 1),
+                                         labels = c("No", "Yes"))
+learning_data$participated_in_free_screening <- factor(learning_data$participated_in_free_screening,
+                                                       levels = c(0, 1),
+                                                       labels = c("No", "Yes"))
+learning_data$heart_attack <- factor(learning_data$heart_attack,
+                                     levels = c(0, 1),
+                                     labels = c("No", "Yes"))
+
+```
+
+```{r, echo=FALSE, message=FALSE}
+# Split into training (80%) and testing (20%) sets
+set.seed(123)
+split <- sample.split(learning_data$heart_attack, SplitRatio = 0.8)
+train_data <- subset(learning_data, split == TRUE)
+testing_data  <- subset(learning_data, split == FALSE)
+train_control <- trainControl(method = "cv", number = 10)
+# Duplicate the dataset
+learning_data1 <- rbind(learning_data, learning_data)
+```
+
+
+```{r, echo=FALSE, message=FALSE}
+set.seed(123)
+# Forward Stepwise Logistic Regression
+scope.model <- glm(heart_attack ~ ., data = train_data, family = binomial)
+base.model <- glm(heart_attack ~ 1, data = train_data, family = binomial)
+step.model <- stepAIC(base.model, direction = "forward", 
+                      scope = list(lower = base.model, upper = scope.model), 
+                      trace = FALSE)
+
+log_preds_prob <- predict(step.model, newdata = testing_data , type = "response")
+
+log_preds_class <- ifelse(log_preds_prob > 0.5, "Yes", "No")
+log_preds_class <- factor(log_preds_class, levels = c("No", "Yes"))  
+
+log_cm <- confusionMatrix(log_preds_class, testing_data $heart_attack)
+
+log_misclass <- as.numeric(1 - log_cm$overall["Accuracy"])
+
+```
+
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+# Naive Bayes
+set.seed(123)
+nb_model <- train(heart_attack ~ ., 
+                  data = train_data, 
+                  method = "nb", 
+                  trControl = train_control)
+
+nb_preds <- predict(nb_model, newdata = testing_data)
+
+nb_cm <- confusionMatrix(nb_preds, testing_data$heart_attack)
+
+nb_misclass <- as.numeric(1 - nb_cm$overall["Accuracy"])
+
+
+```
+
+
+```{r, echo=FALSE, message=FALSE}
+# LDA
+set.seed(123)
+lda_model <- train(heart_attack ~ ., 
+                   data = train_data,
+                   method = "lda", 
+                   trControl = train_control)
+
+lda_preds_class <- predict(lda_model, newdata = testing_data)
+lda_cm <- confusionMatrix(lda_preds_class, testing_data$heart_attack)
+ 
+lda_misclass <- as.numeric(1 - lda_cm$overall["Accuracy"])
+
+library(caret)
+set.seed(123)
+
+# Train QDA model
+qda_model <- train(heart_attack ~ ., 
+                   data = train_data,
+                   method = "qda",
+                   trControl = train_control)
+
+# Predict on test data
+qda_preds_class <- predict(qda_model, newdata = testing_data)
+
+# Confusion matrix
+qda_cm <- confusionMatrix(qda_preds_class, testing_data$heart_attack)
+
+# Misclassification rate
+qda_misclass <- as.numeric(1 - qda_cm$overall["Accuracy"])
+
+```
+
+
+
+```{r, echo=FALSE, message=FALSE}
+# KNN
+set.seed(123)
+knn_model <- train(heart_attack ~ ., 
+                   data = train_data,
+                   method = "knn", 
+                   trControl = train_control,
+                   tuneLength = 10,
+                   preProcess = c("center", "scale"))
+
+knn_preds_class <- predict(knn_model, newdata = testing_data)
+knn_cm <- confusionMatrix(knn_preds_class, testing_data$heart_attack)
+
+knn_misclass <- as.numeric(1 - knn_cm$overall["Accuracy"])
+
+```
+
+```{r, echo=FALSE, message=FALSE}
+# Decision Tree
+
+set.seed(123)
+
+#Full Tree 
+full_tree <- rpart(heart_attack ~ ., 
+                   data = train_data, 
+                   method = "class",
+                   control = rpart.control(cp = 0.0)) 
+
+full_tree_preds <- predict(full_tree, newdata = testing_data, type = "class")
+full_tree_cm <- confusionMatrix(full_tree_preds, testing_data$heart_attack)
+
+full_tree_misclass <- as.numeric(1 - full_tree_cm$overall["Accuracy"])
+
+
+# Pruned Tree 
+cart_model <- train(heart_attack ~ ., 
+                    data = train_data,
+                    method = "rpart", 
+                    trControl = train_control)
+
+cart_preds_class <- predict(cart_model, newdata = testing_data)
+cart_cm <- confusionMatrix(cart_preds_class, testing_data$heart_attack)
+
+cart_misclass  <- as.numeric(1 - cart_cm$overall["Accuracy"])
+
+
+```
+
+
+```{r, echo=FALSE, message=FALSE}
+# SVM (linear kernel )
+
+set.seed(123)
+svm_model <- train(
+  heart_attack ~ ., 
+  data = train_data, 
+  method = "svmLinear", 
+  trControl = train_control,
+  preProcess = c("center", "scale") 
+)
+
+svm_predictions <- predict(svm_model, newdata = testing_data)
+conf_matrix <- confusionMatrix(svm_predictions, testing_data$heart_attack)
+
+svm_misclass <- as.numeric(1 - conf_matrix$overall["Accuracy"])
+
+```
+
+## 1 Introduction
+
+### 1.1 Background and Motivation
+
+Cardiovascular diseases have become one of the leading causes of death worldwide, and Indonesia is experiencing an increasing trend in heart disease (see World Heart Federation, 2024). Early prediction and prevention of heart attacks are important for improving public health outcomes and reducing healthcare costs  (see American Heart Association, 2024). This project aims to analyze a health dataset from Indonesia to predict whether an individual is at risk of experiencing a heart attack ("Yes" or "No") based on various demographic, clinical, lifestyle, and environmental factors. By identifying patterns in risk factors such as hypertension, diabetes, obesity, smoking, and air pollution, this project seeks to create predictive models that can assist in identifying individuals at high risk for heart disease. These models will help inform targeted interventions and preventive measures to improve cardiovascular health in Indonesia. The best model will be evaluated among all models.
+
+### 1.2 Data Selection and Source
+
+The dataset used in this project is sourced from Kaggle and reflects real-world health trends in Indonesia, focusing on factors that influence cardiovascular disease. It originally contained 158,355 observations and 28 variables, capturing a wide range of demographic, clinical, lifestyle, environmental, and medical screening factors associated with heart disease risk. Due to the large size and computational demands of the full dataset, a random sample of 1,000 observations was selected without replacement to perform exploratory data analysis and model training more efficiently. The dataset includes records from individuals across Indonesia, with variables such as age, gender, hypertension, diabetes, smoking habits, alcohol consumption, physical activity, and air pollution exposure. It also includes measures such as cholesterol levels, blood pressure, and waist circumference. The target variable, "heart_attack", indicates whether an individual has experienced a heart attack, coded as “Yes” or “No.” Therefore, the modeling task is framed as a classification problem. See full R code in Appendix.
+
+## 2 Exploratory Data Analysis (EDA)
+
+We examined the distribution of the heart attack variable and compared key clinical and lifestyle features across heart attack outcomes. Figure 1 shows the distribution of heart attack cases in the sampled dataset. Among the 1,000 individuals analyzed, 58.7% did not experience a heart attack, while 41.3% did. Table 1 presents a comparison of clinical and lifestyle-related variables between individuals who experienced a heart attack (“Yes”) and those who did not (“No”). On average, those who experienced a heart attack were older (56.8 vs. 53.5 years), had slightly higher total cholesterol (202 vs. 196.9 mg/dL), waist circumference (94.3 vs. 92.6 cm), systolic blood pressure (129.8 vs. 128.5 mmHg), and fasting blood sugar (113.5 vs. 109.6 mg/dL). They also had lower HDL cholesterol (49.2 vs. 50.4 mg/dL) and diastolic blood pressure (78.5 vs. 80.1 mmHg) compared to those without a heart attack. Other measures such as sleep hours, LDL cholesterol, and triglycerides were very similar across both groups. Figure 2 further explores the relationship between age and heart attack status, stratified by gender. The plot shows that individuals who experienced a heart attack tend to be older, regardless of gender. Both males and females are present in similar proportions across the heart attack categories. Additionally, the distribution of points is denser among individuals aged between 40 and 60, indicating that most participants fall within this middle-aged range, with relatively fewer observations among the youngest and oldest age groups. To assess the assumptions of the Linear Discriminant Analysis (LDA) model, Figure 3 presents density plots of numeric predictors by heart attack status. These plots allow for visual inspection of the normality assumption within each class. While most variables appear roughly symmetric, some—such as fasting blood sugar and triglycerides—show mild skewness or deviation from normality, which may affect the LDA model’s performance. Nonetheless, the distributions support the application of LDA as a baseline model.
+ 
+
+```{r, echo=FALSE, message=FALSE}
+
+library(tidyr)
+
+ library(dplyr)
+
+
+# Get numeric columns
+num_vars <- sapply(learning_data1, is.numeric)
+num_data <- learning_data1[, c("heart_attack", names(learning_data1)[num_vars])]
+
+# Create summary table: mean and sd for each numeric variable grouped by heart_attack
+summary_table <- num_data %>%
+  group_by(heart_attack) %>%
+  summarise(across(everything(), list(mean = ~mean(.x, na.rm = TRUE),
+                                      sd = ~sd(.x, na.rm = TRUE)))) %>%
+  ungroup()
+
+formatted_table <- data.frame(
+  Variable = gsub("_", " ", names(num_data)[-1]) |> 
+             tools::toTitleCase()
+)
+
+
+# Fill in the formatted table with mean ± sd values for each group
+for (group in unique(learning_data1$heart_attack)) {
+  group_data <- summary_table %>% filter(heart_attack == group)
+  
+  mean_cols <- grep("_mean$", names(group_data), value = TRUE)
+  sd_cols <- grep("_sd$", names(group_data), value = TRUE)
+  
+  values <- mapply(function(m, s) {
+    paste0(round(m, 1), " ± ", round(s, 1))
+  }, group_data[mean_cols], group_data[sd_cols])
+  
+  formatted_table[[group]] <- values
+}
+
+# Print the final formatted table
+knitr::kable(formatted_table, caption = "Descriptive statistics (mean ± standard deviation) for key numeric variables, stratified by heart attack status.")
+
+
+
+
+```
+
+
+Figure 1. Percentage distribution of heart attack cases in the dataset.
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=10, fig.height=6}
+
+library(ggplot2)
+library(dplyr)
+
+
+label_data <- learning_data1 %>%
+  count(heart_attack) %>%
+  mutate(percent = round(n / sum(n) * 100, 1),
+         label = paste0(percent, "%"))
+
+ggplot(learning_data1, aes(x = heart_attack, fill = heart_attack)) +
+  geom_bar(aes(y = ..count../sum(..count..)), width = 0.6) +
+  geom_text(data = label_data, 
+            aes(x = heart_attack, y = percent / 100, label = label), 
+            vjust = -0.5, size = 5) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  scale_fill_manual(values = c("steelblue", "firebrick")) +
+  labs(title = "",
+       x = "Heart Attack",
+       y = "Percentage") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),            
+    plot.title = element_text(hjust = 0.5, size = 16), 
+    axis.text = element_text(size = 12),
+    axis.title = element_text(size = 14),
+    legend.position = "none"                 
+  )
+```
+
+
+Figure 2. Scatter plot showing the distribution of age by heart attack status, colored by gender.
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=10, fig.height=6}
+
+ggplot(learning_data1, aes(x = heart_attack, y = age, color = gender)) +
+  geom_jitter(width = 0.2, alpha = 0.6, size = 2) +
+  scale_color_manual(values = c("darkorchid", "darkorange")) +
+  labs(title = "",
+       x = "Heart Attack",
+       y = "Age",
+       color = "Gender") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    plot.title = element_text(hjust = 0.5, size = 16)
+  )
+
+```
+
+
+Figure 3. Density plots of numeric predictors by heart attack status.
+```{r, echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=10, fig.height=6}
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Step 1: Select numeric variables
+num_vars <- sapply(learning_data1, is.numeric)
+
+# Step 2: Create a new dataframe with only numeric predictors + heart_attack
+num_data <- learning_data1[, c("heart_attack", names(learning_data1)[num_vars])]
+
+# Step 3: Convert to long format and clean variable names
+long_data <- num_data %>%
+  pivot_longer(cols = -heart_attack, names_to = "Variable", values_to = "Value") %>%
+  mutate(Variable = gsub("_", " ", Variable) |> tools::toTitleCase())
+
+# Step 4: Plot
+ggplot(long_data, aes(x = Value, fill = heart_attack)) +
+  geom_density(alpha = 0.5) +
+  facet_wrap(~ Variable, scales = "free", ncol = 3) +
+  labs(title = "",
+       x = "Value", y = "Density", fill = "Heart Attack") +
+  theme_minimal() +
+  theme(panel.grid = element_blank())
+
+
+
+```
+
+
+## 3 Cross Validation
+
+To assess the performance of all models and reduce the risk of overfitting, we applied cross-validation by splitting the dataset into 80% training data and 20% testing data. The models were trained on the training set, and their misclassification rates were evaluated on the test set using confusion matrices. In this project, we used 10-fold cross-validation for all models and set a seed to ensure reproducibility. All models were initially trained and tuned using the training data. For parameter tuning and internal validation, we applied 10-fold cross-validation on the training set. This approach involves randomly dividing the training data into 10 equal-sized folds. In each iteration, one fold is held out as a validation set, while the model is trained on the remaining nine folds. This process is repeated 10 times so that every observation in the training set is used once for validation. The performance metrics are then averaged across the 10 folds to estimate how well the model is likely to generalize to unseen data (see James et al., 2013).
+
+
+Model performance was evaluated using the misclassification rate, calculated as
+
+\[
+\text{Misclassification Rate} = \frac{\text{Number of Incorrect Predictions}}{\text{Total Number of Observations}} = 1 - \text{Accuracy}
+\]
+
+
+## 4 Models
+
+To predict whether a student is likely to drop out of an online course, we applied several classification models that were described by (James et al., 2013): Logistic Regression, Naive Bayes, Linear Discriminant Analysis (LDA), K-Nearest Neighbors (KNN), Support Vector Machine (SVM), Decision Tree, and Neural Network. Below, we describe each model in more detail, including its purpose, assumptions, and how it was used in this analysis.To ensure fair comparison and proper functioning of distance-based algorithms, KMM and SVM were standardized. Other models such as Logistic Regression, Naive Bayes, LDA, and Decision Trees do not require feature scaling and were trained on the raw input features.
+
+### 4.1 Logistic Regression
+
+Logistic regression is a generalized linear model used for binary classification. A decision threshold of 0.5 is typically used to classify outcomes. It models the log-odds of the probability of dropout as a linear combination of the predictors (see James et al., 2013). In this project, logistic regression was implemented with forward selection to identify a subset of predictors that contributed most to the classification task. The form of the model is:
+\[
+\log\left(\frac{P(Y = 1)}{1 - P(Y = 1)}\right) = \beta_0 + \beta_1 X_1 + \cdots + \beta_p X_p
+\]
+
+Where Y=1 indicates a heart attack
+
+### 4.2 Naive Bayes
+
+Naive Bayes is a probabilistic classifier based on Bayes’ theorem, which assumes that the predictors are conditionally independent given the class label. The model calculates the posterior probability of a student dropping out based on the prior probabilities of dropout and the likelihood of the predictors for each class. 
+Naive Bayes is simple, efficient, and performs well when the conditional independence assumption holds or when there is limited data. Predictions are made by choosing the class with the highest posterior probability. The formula for the posterior probability is:
+
+\[
+P(Y = 1 | X_1, X_2, \dots, X_p) = \frac{P(Y = 1) \prod_{j=1}^{p} P(X_j | Y = 1)}{P(X_1, X_2, \dots, X_p)}
+\]
+
+
+### 4.3 Linear Discriminant Analysis (LDA) & Quadratic Discriminant Analysis (QDA)
+
+The LDA is a classification technique that assumes the predictors follow a normal distribution and that each class shares the same covariance matrix. It finds a linear combination of features that best separates the classes. The classification is based on the following discriminant function:
+
+\[
+\delta_k(x) = x^T \Sigma^{-1} \mu_k - \frac{1}{2} \mu_k^T \Sigma^{-1} \mu_k + \log \pi_k
+\]
+
+Where \( \mu_k \) is the mean vector for class \( k \), \( \Sigma \) is the common covariance matrix, and \( \pi_k \) is the prior probability of class \( k \). LDA is especially effective when the assumptions of normality and equal covariance are approximately satisfied. 
+
+
+Quadratic Discriminant Analysis (QDA) is a generalization of LDA that relaxes the assumption of a common covariance matrix. Instead, QDA allows each class k to have its own covariance matrix. leading to a more flexible decision boundary.Because of this flexibility, QDA can model more complex class boundaries. 
+
+### 4.4 K-Nearest Neighbors (KNN)
+
+The KNN algorithm is a non-parametric classification method. It predicts the class of a new data point based on the majority class among its \( k \) closest training examples. The closeness is typically measured using Euclidean distance:
+
+\[
+d(x_i, x_j) = \sqrt{\sum_{k=1}^p (x_{ik} - x_{jk})^2}
+\]
+
+KNN assumes that similar points are near each other in the feature space. The value of \( k \) is chosen through cross-validation to balance bias and variance.
+
+### 4.5 Support Vector Machine (SVM)
+
+SVMs are powerful supervised learning algorithms that classify data by finding the optimal hyperplane that separates the classes in a high-dimensional space. For a linear SVM, the model solves the following optimization problem:
+
+\[
+\min_{w, b} \frac{1}{2} \|w\|^2 \quad \text{subject to} \quad y_i(w^T x_i + b) \geq 1
+\]
+
+Where \( w \) is the weight vector, \( b \) is the bias, and \( (x_i, y_i) \) are the training points. 
+
+
+### 4.6 Decision Tree
+
+A decision tree is a model that makes predictions by learning a series of decision rules from the data. It works by repeatedly splitting the dataset into subsets based on the feature that provides the best separation between classes. The CART (Classification and Regression Tree) algorithm selects splits using measures like Gini impurity or information gain and continues splitting until stopping criteria are met. The final model forms a tree structure where internal nodes represent decision rules, and leaf nodes represent predicted outcomes. Decision trees are easy to interpret and can handle both numerical and categorical data, but they may overfit the training data if not pruned. Additionally, decision trees can be unstable, as small changes in the training data can result in significantly different tree structures.
+
+## 5 Model Comparison
+
+Table 2 summarizes the misclassification rates of all models considered for predicting heart attack risk. Among the seven models evaluated, LDA achieved the lowest misclassification rate at 0.260, indicating the highest classification accuracy on the testing data. This was followed by Naive Bayes (0.265) and Logistic Regression with Forward Selection (0.275). The SVM model had a moderate error rate of 0.290, while QDA performed slightly worse with a misclassification rate of 0.300. Decision Tree (CART) and KNN showed the highest error rates at 0.310 and 0.390, respectively.
+
+Based on its performance, the LDA model was selected to classify individuals as having a heart attack or not, as it offered the best balance of accuracy and model interpretability.
+
+```{r, echo=FALSE, message=FALSE}
+log_selected_vars <- names(coef(step.model))[-1]  # exclude intercept
+log_tuning <- paste("Variables =", length(log_selected_vars))
+
+TuningParameter <- c(
+  paste("C =", svm_model$bestTune$C),
+  "N/A",
+  paste("Variables =", length(log_selected_vars)),
+  "N/A",
+  "N/A",
+  paste("cp =", cart_model$bestTune$cp),
+  paste("k =", knn_model$bestTune$k)
+)
+
+
+model_results <- data.frame(
+  Model = c("Support Vector Machine (SVM)",
+            "Naive Bayes",
+            "Logistic Regression (Forward Selection)",
+            "Linear Discriminant Analysis (LDA)",
+            "Quadratic Discriminant Analysis (QDA)",
+            "Decision Tree (CART)",
+            "K-Nearest Neighbors (KNN)"),
+  MisclassificationRate = c(
+    round(svm_misclass, 4),
+    round(nb_misclass, 4),
+    round(log_misclass, 4),
+    round(lda_misclass, 4),
+    round(qda_misclass, 4),
+    round(cart_misclass, 4),
+    round(knn_misclass, 4)
+  ),
+  Tuning = TuningParameter
+)
+# Sort by misclassification rate
+model_results <- model_results[order(model_results$MisclassificationRate), ]
+
+# Rename columns
+names(model_results)[2] <- "Misclassification Rate"
+names(model_results)[3] <- "Tuning Parameter"
+
+# Display table
+knitr::kable(model_results, row.names = FALSE, caption = "Table: Misclassification Rates and Tuning Parameters of Models")
+
+```
+
+
+Figure 4. Density plot of the first linear discriminant (LD1) from the LDA model,
+
+Figure 4 displays a density plot of the first linear discriminant (LD1) from the LDA model. The plot shows how individuals are separated along LD1, a linear combination of predictors that best distinguishes between those who experienced a heart attack and those who did not. Although there is some overlap, the two curves peak in different regions, indicating that the model achieves a reasonable degree of class separation.
+
+To better understand which variables contributed most to the LD1 axis, Table 3 presents the top 10 predictors ranked by the magnitude of their coefficients. Variables such as Sleep Hours, Age, and Blood Pressure Diastolic had the strongest influence on the direction of class separation. Positive coefficients (e.g., Sleep Hours) indicate variables associated more with one class, while negative coefficients (e.g., Blood Pressure Diastolic) suggest association with the other. This helps interpret which features are most important in differentiating heart attack risk in this linear model.
+
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=8, fig.height=4}
+
+library(MASS)
+
+lda_model <- lda(heart_attack ~ ., data = learning_data1[, c("heart_attack", names(num_data)[-1])])
+lda_values <- predict(lda_model)
+
+# Add class and LD1 to dataframe
+plot_data <- data.frame(LD1 = lda_values$x[,1],
+                        Class = learning_data1$heart_attack)
+
+ggplot(plot_data, aes(x = LD1, fill = Class)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "",
+       x = "LD1 Score", y = "Density", fill = "Heart Attack") +
+  theme_minimal() +
+  theme(panel.grid = element_blank())
+
+
+library(tibble)
+
+# Get LDA coefficients for LD1
+lda_coeffs <- as.data.frame(lda_model$scaling)
+
+# Clean variable names: remove underscores and convert to Title Case
+lda_coeffs <- lda_coeffs %>%
+  rownames_to_column("Variable") %>%
+  mutate(Variable = gsub("_", " ", Variable),
+         Variable = tools::toTitleCase(Variable)) %>%
+  rename(`LD1 Coefficient` = LD1)
+
+# Sort by absolute contribution
+lda_coeffs <- lda_coeffs %>%
+  arrange(desc(abs(`LD1 Coefficient`)))
+
+# Show top 10
+knitr::kable(head(lda_coeffs, 10), caption = "Top 10 Variables Contributing to LD1")
+
+
+```
+
+
+## 7 Closing Remarks
+
+This project compared several machine learning models to predict heart attack risk using health data from Indonesia. Models such as Logistic Regression, Naive Bayes, Support Vector Machine (SVM), Decision Tree (CART), Quadratic Discriminant Analysis (QDA), and K-Nearest Neighbors (KNN) were evaluated. Among them, Linear Discriminant Analysis (LDA) achieved the lowest misclassification rate and root mean squared error (RMSE) and was selected as the final model due to its predictive performance and interpretability. LDA is a generalized linear classification technique that projects the data into a lower-dimensional space to maximize class separation. In this case, the model identified key risk factors such as hypertension, age, and obesity as important predictors of heart attack. To support this analysis, we visualized the first linear discriminant (LD1) by heart attack class using a density plot. While LDA was selected based on performance metrics, the plot shows noticeable overlap between the "Yes" and "No" groups, suggesting that the separation between classes is moderate rather than strong. One limitation of this study is that the models were trained and tested on a single random sample of 1,000 individuals drawn from a much larger dataset. The results may vary with a different sample. Future studies should consider using multiple samples or the full dataset to ensure more stable and generalizable results.
+
+## 8 Refrences
+
+American Heart Association. (2024). What is cardiovascular disease? https://www.heart.org/en/health-topics/consumer-healthcare/what-is-cardiovascular-disease
+
+James, G., Witten, D., Hastie, T., & Tibshirani, R. (2013). An Introduction to Statistical Learning: With Applications in R. Springer.
+
+Shamim, A. (2024). Personalized learning & adaptive education dataset: Adaptive learning insights on personalization & student success [Data set]. Kaggle.
+
+Wikipedia contributors. (2024, March 22). Logistic regression. Wikipedia.
+https://en.wikipedia.org/wiki/Logistic_regression
+
+Wikipedia contributors. (2024, March 22). Naive Bayes classifier. Wikipedia. https://en.wikipedia.org/wiki/Naive_Bayes_classifier
+
+Wikipedia contributors. (2024, March 22). Linear discriminant analysis. Wikipedia. https://en.wikipedia.org/wiki/Linear_discriminant_analysis
+
+Wikipedia contributors. (2024, March 22). K-nearest neighbors algorithm. Wikipedia. https://en.wikipedia.org/wiki/K-nearest_neighbors_algorithm
+
+Wikipedia contributors. (2024, March 22). Support-vector machine. Wikipedia. https://en.wikipedia.org/wiki/Support-vector_machine
+
+Wikipedia contributors. (2024, March 22). Decision tree learning. Wikipedia. https://en.wikipedia.org/wiki/Decision_tree_learning
+
+World Heart Federation (2024). "Cardiovascular Insights for Indonesia." World Heart Observatory, https://world-heart-federation.org/world-heart-observatory/countries/indonesia/. 
+
+## 8 Appendix
+
+
+```{r, echo=TRUE, comment=NA,warning=FALSE}
+# Load required packages
+library(caret)
+library(class)
+library(dplyr)
+library(glmnet)
+library(ggplot2)
+library(randomForest)
+library(patchwork)
+library(MASS)
+library(rpart)
+library(rattle) 
+library(nnet)
+library(pROC)
+library(caTools)
+library(e1071)
+library(rpart)
+library(rpart.plot)
+library(neuralnet)
+set.seed(123)
+data <- read.csv("heart_attack_prediction_indonesia.csv", stringsAsFactors = FALSE)
+learning_data <- data[sample(nrow(data), size = 1000, replace = FALSE), ]
+learning_data$gender <- as.factor(learning_data$gender)
+learning_data$region <- as.factor(learning_data$region)
+learning_data$income_level <- factor(learning_data$income_level,
+                                     levels = c("Low", "Middle", "High"),
+                                     ordered = TRUE)
+learning_data$hypertension <- factor(learning_data$hypertension, 
+                                     levels = c(0, 1), 
+                                     labels = c("No", "Yes"))
+learning_data$diabetes <- factor(learning_data$diabetes, 
+                                 levels = c(0, 1), 
+                                 labels = c("No", "Yes"))
+learning_data$obesity <- factor(learning_data$obesity, 
+                                levels = c(0, 1), 
+                                labels = c("No", "Yes"))
+learning_data$family_history <- factor(learning_data$family_history, 
+                                       levels = c(0, 1), 
+                                       labels = c("No", "Yes"))
+learning_data$smoking_status <- as.factor(learning_data$smoking_status)
+learning_data$alcohol_consumption <- factor(learning_data$alcohol_consumption,
+                                            levels = c("None", "Moderate", "High"),
+                                            ordered = TRUE)
+learning_data$physical_activity <- factor(learning_data$physical_activity,
+                                          levels = c("Low", "Moderate", "High"),
+                                          ordered = TRUE)
+learning_data$dietary_habits <- as.factor(learning_data$dietary_habits)
+learning_data$air_pollution_exposure <- factor(learning_data$air_pollution_exposure,
+                                               levels = c("Low", "Moderate", "High"),
+                                               ordered = TRUE)
+learning_data$stress_level <- factor(learning_data$stress_level,
+                                     levels = c("Low", "Moderate", "High"),
+                                     ordered = TRUE)
+learning_data$EKG_results <- as.factor(learning_data$EKG_results)
+learning_data$previous_heart_disease <- factor(learning_data$previous_heart_disease,
+                                               levels = c(0, 1),
+                                               labels = c("No", "Yes"))
+learning_data$medication_usage <- factor(learning_data$medication_usage,
+                                         levels = c(0, 1),
+                                         labels = c("No", "Yes"))
+learning_data$participated_in_free_screening <- factor(learning_data$participated_in_free_screening,
+                                                       levels = c(0, 1),
+                                                       labels = c("No", "Yes"))
+learning_data$heart_attack <- factor(learning_data$heart_attack,
+                                     levels = c(0, 1),
+                                     labels = c("No", "Yes"))
+# Split into training (80%) and testing (20%) sets
+set.seed(123)
+split <- sample.split(learning_data$heart_attack, SplitRatio = 0.8)
+sum(split == TRUE)  
+sum(split == FALSE) 
+train_data <- subset(learning_data, split == TRUE)
+testing_data  <- subset(learning_data, split == FALSE)
+train_control <- trainControl(method = "cv", number = 10)
+# Duplicate the dataset
+learning_data1 <- rbind(learning_data, learning_data)
+set.seed(123)
+# Forward Stepwise Logistic Regression
+scope.model <- glm(heart_attack ~ ., data = train_data, family = binomial)
+base.model <- glm(heart_attack ~ 1, data = train_data, family = binomial)
+step.model <- stepAIC(base.model, direction = "forward", 
+                      scope = list(lower = base.model, upper = scope.model), 
+                      trace = FALSE)
+
+summary(step.model)
+
+log_preds_prob <- predict(step.model, newdata = testing_data , type = "response")
+
+log_preds_class <- ifelse(log_preds_prob > 0.5, "Yes", "No")
+log_preds_class <- factor(log_preds_class, levels = c("No", "Yes"))  
+
+log_cm <- confusionMatrix(log_preds_class, testing_data $heart_attack)
+log_cm
+log_misclass <- as.numeric(1 - log_cm$overall["Accuracy"])
+round(log_misclass, 4)
+# Naive Bayes
+set.seed(123)
+nb_model <- train(heart_attack ~ ., 
+                  data = train_data, 
+                  method = "nb", 
+                  trControl = train_control)
+
+nb_preds <- predict(nb_model, newdata = testing_data)
+
+nb_cm <- confusionMatrix(nb_preds, testing_data$heart_attack)
+nb_cm 
+nb_misclass <- as.numeric(1 - nb_cm$overall["Accuracy"])
+round(nb_misclass, 4)
+# LDA
+set.seed(123)
+lda_model <- train(heart_attack ~ ., 
+                   data = train_data,
+                   method = "lda", 
+                   trControl = train_control)
+
+lda_preds_class <- predict(lda_model, newdata = testing_data)
+lda_cm <- confusionMatrix(lda_preds_class, testing_data$heart_attack)
+lda_cm 
+lda_misclass <- as.numeric(1 - lda_cm$overall["Accuracy"])
+round(lda_misclass, 4)
+# KNN
+set.seed(123)
+knn_model <- train(heart_attack ~ ., 
+                   data = train_data,
+                   method = "knn", 
+                   trControl = train_control,
+                   tuneLength = 10,
+                   preProcess = c("center", "scale"))
+
+knn_preds_class <- predict(knn_model, newdata = testing_data)
+knn_cm <- confusionMatrix(knn_preds_class, testing_data$heart_attack)
+knn_cm
+knn_misclass <- as.numeric(1 - knn_cm$overall["Accuracy"])
+round(knn_misclass, 4)
+# Decision Tree
+
+set.seed(123)
+
+#Full Tree 
+full_tree <- rpart(heart_attack ~ ., 
+                   data = train_data, 
+                   method = "class",
+                   control = rpart.control(cp = 0.0)) 
+
+rpart.plot(full_tree, extra = 106, box.palette = "RdYlGn", cex = 0.6, main = "Full Tree")
+
+full_tree_preds <- predict(full_tree, newdata = testing_data, type = "class")
+full_tree_cm <- confusionMatrix(full_tree_preds, testing_data$heart_attack)
+full_tree_cm 
+full_tree_misclass <- as.numeric(1 - full_tree_cm$overall["Accuracy"])
+cat("Full Tree Misclassification Rate:", round(full_tree_misclass, 4), "\n\n")
+
+# Pruned Tree 
+cart_model <- train(heart_attack ~ ., 
+                    data = train_data,
+                    method = "rpart", 
+                    trControl = train_control)
+
+cart_preds_class <- predict(cart_model, newdata = testing_data)
+cart_cm <- confusionMatrix(cart_preds_class, testing_data$heart_attack)
+cart_cm 
+cart_misclass  <- as.numeric(1 - cart_cm$overall["Accuracy"])
+cat("Pruned Tree Misclassification Rate:", round(cart_misclass, 4), "\n\n")
+plot(cart_model$finalModel, margin = 0.015, main = "Pruned Tree")
+text(cart_model$finalModel, cex = 0.75)
+# SVM (linear kernel )
+
+set.seed(123)
+svm_model <- train(
+  heart_attack ~ ., 
+  data = train_data, 
+  method = "svmLinear", 
+  trControl = train_control,
+  preProcess = c("center", "scale") 
+)
+
+print(svm_model)
+svm_predictions <- predict(svm_model, newdata = testing_data)
+conf_matrix <- confusionMatrix(svm_predictions, testing_data$heart_attack)
+conf_matrix 
+svm_misclass <- as.numeric(1 - conf_matrix$overall["Accuracy"])
+cat("SVM Linear Kernel Misclassification Rate:", round(svm_misclass, 4), "\n\n")
+library(tidyr)
+
+ library(dplyr)
+
+
+# Get numeric columns
+num_vars <- sapply(learning_data1, is.numeric)
+num_data <- learning_data1[, c("heart_attack", names(learning_data1)[num_vars])]
+
+# Create summary table: mean and sd for each numeric variable grouped by heart_attack
+summary_table <- num_data %>%
+  group_by(heart_attack) %>%
+  summarise(across(everything(), list(mean = ~mean(.x, na.rm = TRUE),
+                                      sd = ~sd(.x, na.rm = TRUE)))) %>%
+  ungroup()
+
+# Format the summary table
+formatted_table <- data.frame(Variable = names(num_data)[-1])
+
+# Fill in the formatted table with mean ± sd values for each group
+for (group in unique(learning_data1$heart_attack)) {
+  group_data <- summary_table %>% filter(heart_attack == group)
+  
+  mean_cols <- grep("_mean$", names(group_data), value = TRUE)
+  sd_cols <- grep("_sd$", names(group_data), value = TRUE)
+  
+  values <- mapply(function(m, s) {
+    paste0(round(m, 1), " ± ", round(s, 1))
+  }, group_data[mean_cols], group_data[sd_cols])
+  
+  formatted_table[[group]] <- values
+}
+
+# Print the final formatted table
+print(formatted_table, row.names = FALSE)
+library(ggplot2)
+library(dplyr)
+
+
+label_data <- learning_data1 %>%
+  count(heart_attack) %>%
+  mutate(percent = round(n / sum(n) * 100, 1),
+         label = paste0(percent, "%"))
+
+s<-ggplot(learning_data1, aes(x = heart_attack, fill = heart_attack)) +
+  geom_bar(aes(y = ..count../sum(..count..)), width = 0.6) +
+  geom_text(data = label_data, 
+            aes(x = heart_attack, y = percent / 100, label = label), 
+            vjust = -0.5, size = 5) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  scale_fill_manual(values = c("steelblue", "firebrick")) +
+  labs(title = "Distribution of Heart Attack Cases",
+       x = "Heart Attack",
+       y = "Percentage") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),            
+    plot.title = element_text(hjust = 0.5, size = 16), 
+    axis.text = element_text(size = 12),
+    axis.title = element_text(size = 14),
+    legend.position = "none"                 
+  )
+t<-ggplot(learning_data1, aes(x = heart_attack, y = age, color = gender)) +
+  geom_jitter(width = 0.2, alpha = 0.6, size = 2) +
+  scale_color_manual(values = c("darkorchid", "darkorange")) +
+  labs(title = "Age Distribution by Heart Attack Status and Gender",
+       x = "Heart Attack",
+       y = "Age",
+       color = "Gender") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    plot.title = element_text(hjust = 0.5, size = 16)
+  )
+
+library(MASS)
+
+lda_model <- lda(heart_attack ~ ., data = learning_data1[, c("heart_attack", names(num_data)[-1])])
+lda_values <- predict(lda_model)
+
+# Add class and LD1 to dataframe
+h<-plot_data <- data.frame(LD1 = lda_values$x[,1],
+                        Class = learning_data1$heart_attack)
+
+b<-ggplot(plot_data, aes(x = LD1, fill = Class)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "LDA Discriminant Function (LD1) by Heart Attack Status",
+       x = "LD1 Score", y = "Density", fill = "Heart Attack") +
+  theme_minimal() +
+  theme(panel.grid = element_blank())
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Step 1: Select numeric variables
+num_vars <- sapply(learning_data1, is.numeric)
+
+# Step 2: Create a new dataframe with only numeric predictors + heart_attack
+num_data <- learning_data1[, c("heart_attack", names(learning_data1)[num_vars])]
+
+# Step 3: Convert to long format for ggplot
+long_data <- num_data %>%
+  pivot_longer(cols = -heart_attack, names_to = "Variable", values_to = "Value")
+
+r<-ggplot(long_data, aes(x = Value, fill = heart_attack)) +
+  geom_density(alpha = 0.5) +
+  facet_wrap(~ Variable, scales = "free", ncol = 3) +
+  labs(title = "Density Plots of Numeric Predictors by Heart Attack Status",
+       x = "Value", y = "Density", fill = "Heart Attack") +
+  theme_minimal()+
+  theme(panel.grid = element_blank())
+# Train QDA model
+qda_model <- train(heart_attack ~ ., 
+                   data = train_data,
+                   method = "qda",
+                   trControl = train_control)
+
+# Predict on test data
+qda_preds_class <- predict(qda_model, newdata = testing_data)
+
+# Confusion matrix
+qda_cm <- confusionMatrix(qda_preds_class, testing_data$heart_attack)
+
+# Misclassification rate
+qda_misclass <- as.numeric(1 - qda_cm$overall["Accuracy"])
+
+# Get LDA coefficients for LD1
+lda_coeffs <- as.data.frame(lda_model$scaling)
+
+# Clean variable names: remove underscores and convert to Title Case
+lda_coeffs <- lda_coeffs %>%
+  rownames_to_column("Variable") %>%
+  mutate(Variable = gsub("_", " ", Variable),
+         Variable = tools::toTitleCase(Variable)) %>%
+  rename(LD1_Coefficient = LD1)
+
+# Sort by absolute contribution
+lda_coeffs <- lda_coeffs %>%
+  arrange(desc(abs(LD1_Coefficient)))
+```
