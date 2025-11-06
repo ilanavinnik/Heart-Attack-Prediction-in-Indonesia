@@ -11,5 +11,5 @@ It compares multiple classification models to identify the most accurate predict
 
 ## Author
 **Ilana Vinnik**  
-Master’s Candidate in Statistics, Miami University  
+Master’s in Statistics, Miami University  
 [https://github.com/ilanavinnik](https://github.com/ilanavinnik)
